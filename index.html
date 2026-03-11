@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>落子无悔</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            overflow: hidden;
+            font-family: "KaiTi", "STKaiti", "SimSun", serif;
+            user-select: none;
+            /* 禁止移动端默认的触摸行为，防止拖动导致错位 */
+            touch-action: none; 
+            width: 100vw;
+            height: 100dvh; /* 使用动态视口高度，适配手机地址栏伸缩 */
+            position: relative;
+        }
+
+        /* 画布样式 */
+        canvas {
+            display: none; /* 初始隐藏 */
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* 中心文字样式 - 修复版 */
+        #center-text {
+            display: none; /* 初始隐藏 */
+            position: absolute;
+            /* 核心修复：使用 top/left 50% 配合 transform */
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            /* 确保层级最高 */
+            z-index: 10; 
+            
+            color: cyan;
+            font-family: "KaiTi", "STKaiti", "Helvetica", Arial, sans-serif;
+            font-size: 48px;
+            font-weight: bold;
+            
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.6), 0 0 20px rgba(0, 255, 255, 0.4);
+            letter-spacing: 5px;
+            white-space: nowrap;
+            
+            /* 防止文字在极小屏幕上溢出，最大宽度限制 */
+            max-width: 90vw;
+            text-align: center;
+        }
+
+        /* 移动端适配 */
+        @media (max-width: 600px) {
+            #center-text {
+                font-size: 32px; /* 手机端字体大小 */
+                letter-spacing: 2px;
+                /* 如果屏幕太窄，允许换行（可选，如果必须一行则去掉下面两行） */
+                /* white-space: normal; */ 
+                /* width: 80vw; */
+            }
+        }
+
+        /* --- 选择弹窗样式 (保持全屏覆盖) --- */
+        #choice-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            /* 使用 flex 居中弹窗内容，确保弹窗本身也是完美的 */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background-color: rgba(0, 0, 0, 0.95);
+            z-index: 9999;
+            transition: opacity 0.5s ease;
+        }
+
+        #choice-modal h2 {
+            font-size: 32px;
+            margin-bottom: 40px;
+            text-align: center;
+            line-height: 1.5;
+            font-weight: normal;
+            color: #fff;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.3);
+            padding: 0 20px;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap; /* 防止按钮在极窄屏幕重叠 */
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            font-size: 18px;
+            font-family: "KaiTi", "STKaiti", serif;
+            border: 1px solid #fff;
+            background: transparent;
+            color: #fff;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.3s ease;
+            -webkit-tap-highlight-color: transparent; /* 移除移动端点击高亮 */
+        }
+
+        .btn:hover, .btn:active {
+            transform: scale(1.05);
+        }
+
+        .btn-no {
+            border-color: #ff4444;
+            color: #ff4444;
+        }
+        .btn-no:hover, .btn-no:active {
+            background: #ff4444;
+            color: #fff;
+            box-shadow: 0 0 15px rgba(255, 68, 68, 0.5);
+        }
+
+        .btn-yes {
+            border-color: #00ffff;
+            color: #00ffff;
+        }
+        .btn-yes:hover, .btn-yes:active {
+            background: #00ffff;
+            color: #000;
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 动态画布 -->
+    <canvas id="heartCanvas"></canvas>
+    
+    <!-- 中心文字：落子无悔 -->
+    <div id="center-text">落子无悔</div>
+
+    <!-- 选择弹窗 -->
+    <div id="choice-modal">
+        <h2>你是否愿意<br>落子无悔？</h2>
+        <div class="btn-group">
+            <button class="btn btn-no" id="btn-no">否</button>
+            <button class="btn btn-yes" id="btn-yes">是，我愿意</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * 配置参数
+ */
+const side = 11;
+const heartcolor = "#ff0000"; 
+
+// 获取 DOM 元素
+const canvas = document.getElementById('heartCanvas');
+const ctx = canvas.getContext('2d');
+const centerText = document.getElementById('center-text');
+const modal = document.getElementById('choice-modal');
+const btnNo = document.getElementById('btn-no');
+const btnYes = document.getElementById('btn-yes');
+
+let heartx, hearty;
+
+// 设置 Canvas 尺寸并居中计算心形坐标
+function resizeCanvas() {
+    // 确保 canvas 填满整个可视区域
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    heartx = canvas.width / 2;
+    hearty = canvas.height / 2;
+}
+
+// 监听窗口大小变化（包括手机旋转）
+window.addEventListener('resize', resizeCanvas);
+// 初始调用一次，确保数据准备就绪（虽然动画还没开始）
+resizeCanvas();
+
+/**
+ * 数学工具函数
+ */
+function random() { return Math.random(); }
+function sin(t) { return Math.sin(t); }
+function cos(t) { return Math.cos(t); }
+function log(t) { return Math.log(t); }
+function pi() { return Math.PI; }
+function abs(t) { return Math.abs(t); }
+function floor(t) { return Math.floor(t); }
+
+// 爱心核心公式
+function heartFunction(t, shrinkRatio = side) {
+    let x = 16 * (sin(t) ** 3);
+    let y = -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t));
+    x *= shrinkRatio;
+    y *= shrinkRatio;
+    x += heartx;
+    y += hearty;
+    return { x: floor(x), y: floor(y) };
+}
+
+// 边缘扩散
+function scatterInside(x, y, beta = 0.15) {
+    let ratioX = -beta * log(random());
+    let ratioY = -beta * log(random());
+    let dx = ratioX * (x - heartx);
+    let dy = ratioY * (y - hearty);
+    return { x: x - dx, y: y - dy };
+}
+
+// 中心扩散/Shrink
+function shrink(x, y, ratio) {
+    let force = -1 / (((x - heartx) ** 2 + (y - hearty) ** 2) ** 0.6);
+    let dx = ratio * force * (x - heartx);
+    let dy = ratio * force * (y - hearty);
+    return { x: x - dx, y: y - dy };
+}
+
+// 曲线函数
+function curve(p) {
+    return 2 * (2 * sin(4 * p)) / (2 * pi());
+}
+
+// 计算动态位置
+function calcPosition(x, y, ratio) {
+    let force = 1 / (((x - heartx) ** 2 + (y - hearty) ** 2) ** 0.520);
+    let dx = ratio * force * (x - heartx) + (floor(random() * 3) - 1);
+    let dy = ratio * force * (y - hearty) + (floor(random() * 3) - 1);
+    return { x: x - dx, y: y - dy };
+}
+
+/**
+ * Heart 类 (逻辑核心)
+ */
+class Heart {
+    constructor(generateFrame = 20) {
+        this._points = new Set();
+        this._edgeDiffusionPoints = new Set();
+        this._centerDiffusionPoints = new Set();
+        this.allPoints = {};
+        this.generateFrame = generateFrame;
+        
+        this.build(2000);
+        this.randomHalo = 1000;
+        
+        for (let frame = 0; frame < generateFrame; frame++) {
+            this.calc(frame);
+        }
+    }
+
+    build(number) {
+        // 生成基础点
+        for (let i = 0; i < number; i++) {
+            let t = random() * 2 * pi();
+            let pos = heartFunction(t);
+            this._points.add(`${pos.x},${pos.y}`);
+        }
+
+        // 边缘扩散
+        let pointsList = Array.from(this._points).map(s => {
+            let [x, y] = s.split(',').map(Number);
+            return {x, y};
+        });
+
+        pointsList.forEach(p => {
+            for (let i = 0; i < 3; i++) {
+                let newPos = scatterInside(p.x, p.y, 0.05);
+                this._edgeDiffusionPoints.add(`${floor(newPos.x)},${floor(newPos.y)}`);
+            }
+        });
+
+        // 中心扩散
+        for (let i = 0; i < 4000; i++) {
+            let p = pointsList[floor(random() * pointsList.length)];
+            let newPos = scatterInside(p.x, p.y, 0.17);
+            this._centerDiffusionPoints.add(`${floor(newPos.x)},${floor(newPos.y)}`);
+        }
+    }
+
+    calc(generateFrame) {
+        let ratio = 10 * curve(generateFrame / 10 * pi());
+        let haloRadius = floor(4 + 6 * (1 + curve(generateFrame / 10 * pi())));
+        let haloNumber = floor(3000 + 4000 * abs(curve(generateFrame / 10 * pi()) ** 2));
+        
+        let allPoints = [];
+        let heartHaloPoint = new Set();
+
+        // 光环
+        for (let i = 0; i < haloNumber; i++) {
+            let t = random() * 2 * pi();
+            let pos = heartFunction(t, 11.6);
+            pos = shrink(pos.x, pos.y, haloRadius);
+            let key = `${pos.x},${pos.y}`;
+            
+            if (!heartHaloPoint.has(key)) {
+                heartHaloPoint.add(key);
+                pos.x += floor(random() * 29) - 14;
+                pos.y += floor(random() * 29) - 14;
+                let size = random() > 0.5 ? 2 : 1;
+                allPoints.push({x: pos.x, y: pos.y, size: size});
+            }
+        }
+
+        // 处理原始点、边缘点、中心点
+        let parseSet = (setStr) => Array.from(setStr).map(s => {
+            let [x, y] = s.split(',').map(Number);
+            return {x, y};
+        });
+
+        parseSet(this._points).forEach(p => {
+            let newPos = calcPosition(p.x, p.y, ratio);
+            let size = floor(random() * 3) + 1;
+            allPoints.push({x: newPos.x, y: newPos.y, size: size});
+        });
+
+        parseSet(this._edgeDiffusionPoints).forEach(p => {
+            let newPos = calcPosition(p.x, p.y, ratio);
+            let size = floor(random() * 2) + 1;
+            allPoints.push({x: newPos.x, y: newPos.y, size: size});
+        });
+
+        parseSet(this._centerDiffusionPoints).forEach(p => {
+            let newPos = calcPosition(p.x, p.y, ratio);
+            let size = floor(random() * 2) + 1;
+            allPoints.push({x: newPos.x, y: newPos.y, size: size});
+        });
+
+        this.allPoints[generateFrame] = allPoints;
+    }
+
+    render(frame) {
+        let points = this.allPoints[frame % this.generateFrame];
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = heartcolor;
+        
+        for (let p of points) {
+            ctx.fillRect(p.x, p.y, p.size, p.size);
+        }
+    }
+}
+
+/**
+ * 动画控制
+ */
+let heartObj = null;
+
+function startAnimation() {
+    // 再次确保尺寸正确
+    resizeCanvas();
+    
+    heartObj = new Heart(20);
+    let frame = 0;
+    
+    function loop() {
+        heartObj.render(frame);
+        frame++;
+        setTimeout(() => {
+            requestAnimationFrame(loop);
+        }, 100);
+    }
+    loop();
+}
+
+/**
+ * 交互逻辑
+ */
+btnNo.addEventListener('click', function(e) {
+    e.preventDefault(); // 防止移动端双击缩放等默认行为
+    alert("再好好想想！");
+});
+
+btnYes.addEventListener('click', function(e) {
+    e.preventDefault();
+    // 1. 淡出弹窗
+    modal.style.opacity = '0';
+    setTimeout(() => {
+        modal.style.display = 'none';
+    }, 500);
+
+    // 2. 显示画布和文字
+    canvas.style.display = 'block';
+    centerText.style.display = 'block';
+
+    // 3. 启动动画
+    startAnimation();
+});
+
+</script>
+</body>
+</html>
+
+
